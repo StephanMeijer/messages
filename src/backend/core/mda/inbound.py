@@ -20,44 +20,97 @@ from .inbound_create import _create_message_from_inbound
 logger = logging.getLogger(__name__)
 
 
-def check_local_recipient(
-    email_address: str, create_if_missing: bool = False
-) -> bool | models.Mailbox:
-    """Check if a recipient email is locally deliverable."""
+def check_local_recipients(email_addresses: list[str]) -> set[str]:
+    """
+    Check which email addresses are locally deliverable.
 
-    is_deliverable = False
+    Returns a set of email addresses that are deliverable locally.
+    An email is deliverable if:
+    - MESSAGES_ACCEPT_ALL_EMAILS is True (test mode), or
+    - The domain matches MESSAGES_TESTDOMAIN (catch-all), or
+    - A mailbox exists for that email address
+    """
+    if not email_addresses:
+        return set()
+
+    # For unit testing, all emails are deliverable
+    if settings.MESSAGES_ACCEPT_ALL_EMAILS:
+        return set(email_addresses)
+
+    deliverable = set()
+
+    # Parse emails and collect unique domains
+    email_parts = {}  # email -> (local_part, domain)
+    domains = set()
+
+    for email in email_addresses:
+        try:
+            local_part, domain = email.rsplit("@", 1)
+            email_parts[email] = (local_part, domain)
+            domains.add(domain)
+        except ValueError:
+            pass  # Invalid email format, not deliverable
+
+    # Handle MESSAGES_TESTDOMAIN - acts as catch-all
+    test_domain = settings.MESSAGES_TESTDOMAIN
+    if test_domain:
+        for email, (_, domain) in email_parts.items():
+            if domain == test_domain:
+                deliverable.add(email)
+        domains.discard(test_domain)
+
+    # Query all mailboxes on the relevant domains in a single query
+    if domains:
+        existing_mailboxes = set(
+            models.Mailbox.objects.filter(domain__name__in=domains).values_list(
+                "local_part", "domain__name"
+            )
+        )
+
+        for email, (local_part, domain) in email_parts.items():
+            if email not in deliverable and (local_part, domain) in existing_mailboxes:
+                deliverable.add(email)
+
+    return deliverable
+
+
+def count_external_recipients(message) -> int:
+    """
+    Count recipients whose domain is NOT managed by this instance.
+
+    Uses check_local_recipients() to efficiently batch-check all recipients.
+    """
+    recipient_emails = list(message.recipients.values_list("contact__email", flat=True))
+
+    if not recipient_emails:
+        return 0
+
+    local_emails = check_local_recipients(recipient_emails)
+    return len(recipient_emails) - len(local_emails)
+
+
+def get_or_create_mailbox(email_address: str) -> Optional[models.Mailbox]:
+    """
+    Get or create a mailbox for a locally deliverable email address.
+
+    Returns the Mailbox if the email is locally deliverable, None otherwise.
+    Creates the mailbox and domain if they don't exist.
+    """
+    # Check if email is locally deliverable
+    if not check_local_recipients([email_address]):
+        return None
 
     try:
-        local_part, domain_name = email_address.split("@", 1)
+        local_part, domain_name = email_address.rsplit("@", 1)
     except ValueError:
-        return False  # Invalid format
+        return None
 
-    # For unit testing, we accept all emails
-    if settings.MESSAGES_ACCEPT_ALL_EMAILS:
-        is_deliverable = True
-    # MESSAGES_TESTDOMAIN acts as a catch-all, if configured.
-    elif settings.MESSAGES_TESTDOMAIN == domain_name:
-        is_deliverable = True
-    else:
-        # Check if the email address exists in the database
-        is_deliverable = models.Mailbox.objects.filter(
-            local_part=local_part,
-            domain__name=domain_name,
-        ).exists()
-
-    if not is_deliverable:
-        return False
-
-    if create_if_missing:
-        # Create a new mailbox if it doesn't exist
-        maildomain, _ = models.MailDomain.objects.get_or_create(name=domain_name)
-        mailbox, _ = models.Mailbox.objects.get_or_create(
-            local_part=local_part,
-            domain=maildomain,
-        )
-        return mailbox
-
-    return True
+    maildomain, _ = models.MailDomain.objects.get_or_create(name=domain_name)
+    mailbox, _ = models.Mailbox.objects.get_or_create(
+        local_part=local_part,
+        domain=maildomain,
+    )
+    return mailbox
 
 
 def deliver_inbound_message(
@@ -81,13 +134,13 @@ def deliver_inbound_message(
     """
     # --- 1. Find or Create Mailbox --- #
     try:
-        mailbox = check_local_recipient(recipient_email, create_if_missing=True)
+        mailbox = get_or_create_mailbox(recipient_email)
     except Exception as e:
-        logger.exception("Error checking local recipient: %s", e)
+        logger.exception("Error getting/creating mailbox: %s", e)
         return False
 
     if not mailbox:
-        logger.warning("Invalid recipient address: %s", recipient_email)
+        logger.warning("Email not deliverable locally: %s", recipient_email)
         return False
 
     # --- 2. Check for Duplicate Message --- #

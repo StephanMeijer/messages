@@ -116,6 +116,19 @@ class Base(Configuration):
         500, environ_name="MAX_RECIPIENTS_PER_MESSAGE", environ_prefix=None
     )
 
+    # Throttling - limits external recipients per mailbox/maildomain per time period
+    # Format: "count/period" where period is minute, hour, or day. None to disable.
+    THROTTLE_MAILBOX_OUTBOUND_EXTERNAL_RECIPIENTS = values.Value(
+        None,
+        environ_name="THROTTLE_MAILBOX_OUTBOUND_EXTERNAL_RECIPIENTS",
+        environ_prefix=None,
+    )
+    THROTTLE_MAILDOMAIN_OUTBOUND_EXTERNAL_RECIPIENTS = values.Value(
+        None,
+        environ_name="THROTTLE_MAILDOMAIN_OUTBOUND_EXTERNAL_RECIPIENTS",
+        environ_prefix=None,
+    )
+
     # Image Proxy
     IMAGE_PROXY_ENABLED = values.BooleanValue(
         False, environ_name="IMAGE_PROXY_ENABLED", environ_prefix=None

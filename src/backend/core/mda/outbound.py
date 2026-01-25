@@ -13,7 +13,7 @@ import rest_framework as drf
 
 from core import models
 from core.enums import MessageDeliveryStatusChoices
-from core.mda.inbound import check_local_recipient, deliver_inbound_message
+from core.mda.inbound import check_local_recipients, deliver_inbound_message
 from core.mda.outbound_direct import send_message_via_mx
 from core.mda.rfc5322 import (
     compose_email,
@@ -23,6 +23,7 @@ from core.mda.rfc5322 import (
 )
 from core.mda.signing import sign_message_dkim, verify_message_dkim
 from core.mda.smtp import send_smtp_mail
+from core.services.throttle import ThrottleLimitExceeded, check_and_increment_throttle
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,16 @@ def prepare_outbound_message(
                 % {"count": recipient_count, "max": max_recipients}
             }
         )
+
+    # Throttle external recipients per mailbox/maildomain
+    try:
+        check_and_increment_throttle(
+            mailbox=mailbox_sender,
+            maildomain=mailbox_sender.domain,
+            message=message,
+        )
+    except ThrottleLimitExceeded as e:
+        raise drf.exceptions.ValidationError({"message": str(e)}) from e
 
     # Get recipients from the MessageRecipient model
     recipients_by_type = {
@@ -419,13 +430,14 @@ def send_message(message: models.Message, force_mta_out: bool = False):
                     update_fields=["delivery_status", "delivery_message"]
                 )
 
+        # Batch-check which recipients are local
+        local_recipients = check_local_recipients(list(envelope_to.keys()))
+
         external_recipients = set()
         for recipient_email in envelope_to:
-            if (
-                check_local_recipient(recipient_email, create_if_missing=True)
-                and not force_mta_out
-            ):
+            if recipient_email in local_recipients and not force_mta_out:
                 try:
+                    # deliver_inbound_message handles mailbox creation if needed
                     delivered = deliver_inbound_message(
                         recipient_email,
                         parsed_email,
@@ -440,7 +452,6 @@ def send_message(message: models.Message, force_mta_out: bool = False):
                         e,
                     )
                     _mark_delivered(recipient_email, False, True, str(e), False)
-
             else:
                 external_recipients.add(recipient_email)
 
