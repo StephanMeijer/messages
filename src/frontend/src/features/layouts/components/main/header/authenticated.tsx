@@ -9,6 +9,7 @@ import { useFeatureFlag, FEATURE_KEYS } from "@/hooks/use-feature";
 import { useAuth, logout } from "@/features/auth";
 import { LanguagePicker } from "@/features/layouts/components/main/language-picker";
 import { LagaufreButton } from "@/features/ui/components/lagaufre";
+import { SurveyButton } from "@/features/ui/components/feedback-button";
 import { useMailboxContext } from "@/features/providers/mailbox";
 import { useImportTaskStatus } from "@/hooks/use-import-task";
 import { StatusEnum } from "@/features/api/gen";
@@ -44,7 +45,10 @@ export const AuthenticatedHeader = ({
           }
         />
       </div>
-      <div className="c__header__left">{leftIcon}</div>
+      <div className="c__header__left">
+        {leftIcon}
+        <SurveyButton size="small" />
+      </div>
       <div className="c__header__center">
         {!hideSearch && <SearchInput />}
       </div>

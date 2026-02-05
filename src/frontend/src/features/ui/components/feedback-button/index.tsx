@@ -1,20 +1,32 @@
-import { Icon, IconType } from "@gouvfr-lasuite/ui-kit"
+import { DropdownMenu, Icon, IconType } from "@gouvfr-lasuite/ui-kit"
 import { Button, ButtonProps } from "@gouvfr-lasuite/cunningham-react"
 import { useTranslation } from "react-i18next"
 import { useAuth } from "@/features/auth";
+import { useState } from "react";
+
+type SurveyButtonProps = ButtonProps & {
+  /** Display only icon without label */
+  iconOnly?: boolean;
+}
 
 /**
- * A button that opens the feedback widget
+ * A button that opens the help center, feedback widget, or a dropdown with both options
  */
-export const SurveyButton = (props: ButtonProps) => {
+export const SurveyButton = ({ iconOnly = false, ...props }: SurveyButtonProps) => {
   const { t } = useTranslation()
   const { user } = useAuth();
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   const apiUrl = process.env.NEXT_PUBLIC_FEEDBACK_WIDGET_API_URL;
   const widgetPath = process.env.NEXT_PUBLIC_FEEDBACK_WIDGET_PATH;
   const channel = process.env.NEXT_PUBLIC_FEEDBACK_WIDGET_CHANNEL;
+  const helpCenterUrl = process.env.NEXT_PUBLIC_HELP_CENTER_URL;
 
-  if (!channel || !apiUrl || !widgetPath) return null;
+  const hasWidget = !!(channel && apiUrl && widgetPath);
+  const hasHelpCenter = !!helpCenterUrl;
+
+  // If neither is configured, don't render the button
+  if (!hasHelpCenter && !hasWidget) return null;
 
   const title: string = t("Do you have any feedback?");
   const placeholder: string = t("Share your feedback here...");
@@ -66,18 +78,85 @@ export const SurveyButton = (props: ButtonProps) => {
     }
   }
 
+  const openHelpCenter = () => {
+    if (helpCenterUrl) {
+      window.open(helpCenterUrl, '_blank', 'noopener,noreferrer');
+    }
+  }
 
-  return (
+  const handleClick = () => {
+    if (hasHelpCenter && hasWidget) {
+      // Both configured: open dropdown
+      setIsDropdownOpen(true);
+    } else if (hasHelpCenter) {
+      // Only help center: open directly
+      openHelpCenter();
+    } else {
+      // Only widget: show widget directly
+      showWidget();
+    }
+  }
+
+  // Determine button label and icon based on configuration
+  const getButtonLabel = () => {
+    if (iconOnly) return undefined;
+    if (hasHelpCenter && hasWidget) return t("Help & Feedback");
+    if (hasHelpCenter) return t("Help");
+    return t("Feedback?");
+  }
+
+  const getButtonIcon = () => {
+    if (hasHelpCenter && !hasWidget) return "help";
+    if (hasWidget && !hasHelpCenter) return "feedback";
+    return "help";
+  }
+
+  const getButtonTitle = () => {
+    if (hasHelpCenter && hasWidget) return t("Help & Feedback");
+    if (hasHelpCenter) return t("Help");
+    return t("Do you have any feedback?");
+  }
+
+  const dropdownOptions = [
+    {
+      label: t("Help center"),
+      icon: <Icon name="help" type={IconType.FILLED} />,
+      callback: openHelpCenter,
+    },
+    {
+      label: t("Send feedback"),
+      icon: <Icon name="feedback" type={IconType.FILLED} />,
+      callback: showWidget,
+    },
+  ];
+
+  const button = (
     <Button
       {...props}
-      icon={<Icon name="info" type={IconType.FILLED} />}
-      color="brand"
-      variant="secondary"
-      className="feedback-button"
-      title={t("Do you have any feedback?")}
-      onClick={showWidget}
+      icon={<Icon name={getButtonIcon()} type={IconType.OUTLINED} />}
+      color={iconOnly ? "brand" : props.color ?? "brand"}
+      variant={iconOnly ? "secondary" : props.variant ?? "secondary"}
+      className={iconOnly ? undefined : "feedback-button"}
+      title={getButtonTitle()}
+      aria-label={getButtonTitle()}
+      onClick={handleClick}
     >
-      {t("Feedback?")}
+      {getButtonLabel()}
     </Button>
-  )
+  );
+
+  // If both are configured, wrap in dropdown
+  if (hasHelpCenter && hasWidget) {
+    return (
+      <DropdownMenu
+        isOpen={isDropdownOpen}
+        onOpenChange={setIsDropdownOpen}
+        options={dropdownOptions}
+      >
+        {button}
+      </DropdownMenu>
+    );
+  }
+
+  return button;
 }
