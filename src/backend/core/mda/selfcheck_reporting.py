@@ -2,8 +2,9 @@
 
 import logging
 
-import requests
 from django.conf import settings
+
+import requests
 
 from core.mda.selfcheck import SelfCheckResult
 

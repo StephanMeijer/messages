@@ -1,9 +1,9 @@
 """Tests for selfcheck reporting (webhook + structured logging)."""
 
-import logging
+
+from django.test import TestCase, override_settings
 
 import responses
-from django.test import TestCase, override_settings
 
 from core.mda.selfcheck_reporting import report_selfcheck
 

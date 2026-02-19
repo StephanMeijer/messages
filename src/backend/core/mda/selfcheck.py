@@ -340,8 +340,11 @@ that the mail delivery pipeline is working correctly.</p>
             _cleanup_test_data(received_message)
         logger.info("Cleanup completed")
 
-    from core.mda.selfcheck_reporting import report_selfcheck
+    try:
+        from core.mda.selfcheck_reporting import report_selfcheck  # noqa: PLC0415
 
-    report_selfcheck(result)
+        report_selfcheck(result)
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.warning("Failed to report selfcheck result", exc_info=True)
 
     return result
